@@ -8,8 +8,10 @@ import com.xjtu.toolbox.platform.inflateBytes
 import com.xjtu.toolbox.platform.qrCodeModules
 import com.xjtu.toolbox.social.MatchProfile
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** 浏览器这一端的分享码真能用在真浏览器里的证明。 */
@@ -52,6 +54,18 @@ class WebMatchShareCodeTest {
         val packed = assertNotNull(deflateBytes(raw), "这一端压不出来")
         assertEquals("阿离 的课表", assertNotNull(inflateBytes(packed, 1 shl 16)).decodeToString())
         assertEquals(raw.decodeToString(), assertNotNull(base64UrlDecode(base64UrlEncode(raw))).decodeToString())
+    }
+
+    @Test
+    fun `浏览器使用共享 Base64 且遵守 URL-safe 编码边界`() {
+        val bytes = byteArrayOf(0xFB.toByte(), 0xFF.toByte())
+        assertEquals("-_8", base64UrlEncode(bytes))
+        assertContentEquals(bytes, base64UrlDecode("-_8"))
+        assertContentEquals(bytes, base64UrlDecode("-_8="))
+        assertContentEquals(byteArrayOf(65), base64UrlDecode("QQ=="))
+        for (text in listOf("QR", "QR==", "QUJ=", "QQ=", "Q", "aa+aa", "a b")) {
+            assertNull(base64UrlDecode(text), text)
+        }
     }
 
     @Test

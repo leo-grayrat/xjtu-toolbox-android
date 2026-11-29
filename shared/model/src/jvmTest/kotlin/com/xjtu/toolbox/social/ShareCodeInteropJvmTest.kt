@@ -1,13 +1,14 @@
 package com.xjtu.toolbox.social
 
-import com.xjtu.toolbox.platform.UrlSafeBase64
+import com.xjtu.toolbox.platform.base64UrlDecode
+import com.xjtu.toolbox.platform.base64UrlEncode
 import com.xjtu.toolbox.platform.ZlibCodec
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** 分享码在两个实现之间互认这件事的机器可验版本。 */
+/** JVM 与 Web 压缩实现生成的分享码互通测试；Base64 由两端共享。 */
 class ShareCodeInteropJvmTest {
 
     /** 夹具档案（编造）：20 个字段每一格都有值，且每一格的形状都过得了 `MatchProfile.decode` 的校验。 */
@@ -38,13 +39,12 @@ class ShareCodeInteropJvmTest {
 
     @Test
     fun `Android 那一份编出来的码 浏览器那两份编解码器解得回同一段明文`() {
-        // 这一枪走的是 `MatchProfile.encode` → 缝 → jvmMain 的 actual（`java.util.zip` + `java.util.Base64`），
-        // 也就是 Android 那一份**同一份源码**。
+        // JVM/Android 使用 java.util.zip 压缩，并调用共享的 Kotlin Base64 编码。
         val code = MatchProfile.encode(fixture)
         assertTrue(code.isNotEmpty(), "jvm/Android 上有 deflate 与 Base64，不该是空串")
 
-        // 浏览器那一侧的两步（纯 Kotlin）：Base64Url 解 → zlib 解。
-        val packed = assertNotNull(UrlSafeBase64.decode(code), "纯 Kotlin 的 Base64 解不开 Android 编的码")
+        // 模拟 Web：共享 Base64 解码 → Web 的 zlib 解压实现。
+        val packed = assertNotNull(base64UrlDecode(code), "共享 Base64 解不开 Android 编的码")
         val raw = assertNotNull(ZlibCodec.inflate(packed, 256 * 1024), "纯 Kotlin 的 zlib 解不开 Android 编的流")
             .decodeToString()
 
@@ -64,7 +64,7 @@ class ShareCodeInteropJvmTest {
 
     @Test
     fun `浏览器那一份编出来的码 MatchProfile 解得回同一个档案`() {
-        // 浏览器那一侧的两步（纯 Kotlin）：zlib 压 → Base64Url 编。明文的字段顺序与 `MatchProfile.encode` 同源。
+        // 模拟 Web：zlib 压缩 → 共享 Base64 编码。明文的字段顺序与 MatchProfile.encode 同源。
         val raw = listOf(
             "5",
             fixture.nickname,
@@ -87,12 +87,12 @@ class ShareCodeInteropJvmTest {
             fixture.className,
             fixture.province,
         ).joinToString("|")
-        val code = UrlSafeBase64.encode(
+        val code = base64UrlEncode(
             assertNotNull(ZlibCodec.deflate(raw.encodeToByteArray()), "纯 Kotlin 压不出来"),
         )
         assertTrue(code.none { it == '=' || it == '+' || it == '/' }, "分享码是 URL-safe、无填充的 Base64：$code")
 
-        // 这一枪走的是 `MatchProfile.decode` → 缝 → jvmMain 的 actual（也就是 Android 那一份）。
+        // JVM/Android 使用共享 Base64 解码和 java.util.zip 解压。
         assertEquals(fixture, MatchProfile.decode(code), "Android 那一份解不出来自浏览器那一份编法的码")
     }
 
